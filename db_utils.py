@@ -40,7 +40,7 @@ def load_funds_from_cache(funds_to_get, existing_connection=None):
     cursor = conn.cursor()
 
     placeholders = ", ".join("?" * len(funds_to_get))
-    cursor.execute(f"SELECT ticker, nport_document FROM funds where ticker in ({placeholders})", (funds_to_get))
+    cursor.execute(f"SELECT ticker, nport_document FROM funds WHERE ticker in ({placeholders})", (funds_to_get))
     
     funds = dict(cursor.fetchall())
 
@@ -52,13 +52,30 @@ def load_fund(fund, existing_connection=None):
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
 
-    cursor.execute("SELECT * FROM funds where ticker = ? COLLATE NOCASE", (fund,))
+    cursor.execute("SELECT * FROM funds WHERE ticker = ? COLLATE NOCASE", (fund,))
     fund_data = cursor.fetchall()
 
     # if we had no existing connection to the database, then close the local one we made for this function call
     if existing_connection is None: conn.close()
 
     return fund_data
+
+def load_company(company, existing_connection=None):    
+    conn = existing_connection if existing_connection is not None else connect()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+                    SELECT cusip FROM companies WHERE
+                    ticker = :company COLLATE NOCASE OR
+                    name = :company COLLATE NOCASE OR
+                    title = :company COLLATE NOCASE
+                    """, {"company": company})
+    fund_data = cursor.fetchall()
+
+        # if we had no existing connection to the database, then close the local one we made for this function call
+    if existing_connection is None: conn.close()
+
+    return fund_data[0][0] if fund_data else None
 
 # load all portfolio information for a specific user into memory
 def load_user_portfolio(user, existing_connection=None):

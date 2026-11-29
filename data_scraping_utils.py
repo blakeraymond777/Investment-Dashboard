@@ -218,7 +218,7 @@ def fetch_latest_nport_txt(fund):
     fund_data = db_utils.load_fund(fund)
 
     if fund_data == []: return None
-    fund_data = fund_data[0]       # strip out of tuple
+    fund_data = fund_data[0]       # traverse into tuple
 
     # check if nport document is present
     if fund_data[4] is not None: return fund_data[4]
@@ -227,7 +227,7 @@ def fetch_latest_nport_txt(fund):
     series_id = fund_data[2]
     if cik is None: return None
 
-    print(f"Found valid CIK, but missing N-PORT document. Attempting to fetch it now.")
+    print(f"\tFound valid CIK for {fund}, but missing N-PORT document. Attempting to fetch it now.")
     filings = list_nport_filings(fund_data[1])
     if not filings: return None
 
