@@ -4,21 +4,7 @@ import sqlite3
 from datetime import datetime
 import csv
 import data_scraping_utils
-
-# Declare class variables
-_DB_STALE_DAYS = 7
-
-# hard coded dummy data representing portfolios
-# [ fund ticker, number of shares, user ]
-MOCK_PORTFOLIOS = [
-    ["AAA", 15, 1],
-    ["VFIAX", 1000, 1], 
-    ["FXAIX", 1000, 1], 
-    ["TEST2_ordering", 10, 1],
-    ["VFIAX", 1000, 1], 
-    ["TEST", 1000000, 1],
-    ["ACRNX", 10, 1]
-]
+import config
 
 def _read_csv(path):
     """Read the csv at <path>, skipping the first line of headers and return the data"""
@@ -30,19 +16,18 @@ def _read_csv(path):
 # connect to the database
 # create it if it does not exist
 def connect():
-    db_connection = sqlite3.connect("finance_data.db")
+    db_connection = sqlite3.connect(config.DATABASE_PATH)
     return db_connection
 
 # pull all fund and portfolio information into memory
-# TODO remove this and run single get in a loop?
 def load_funds_from_cache(funds_to_get, existing_connection=None):
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
 
     placeholders = ", ".join("?" * len(funds_to_get))
-    cursor.execute(f"SELECT ticker, nport_document FROM funds WHERE ticker in ({placeholders})", (funds_to_get))
-    
-    funds = dict(cursor.fetchall())
+
+    cursor.execute(f"SELECT ticker, nport_document, last_updated FROM funds WHERE ticker in ({placeholders})", (funds_to_get))
+    funds = {ticker: (nport, last_updated) for ticker, nport, last_updated in cursor}
 
     if existing_connection is None: conn.close()
     
@@ -65,11 +50,12 @@ def load_company(company, existing_connection=None):
     cursor = conn.cursor()
 
     cursor.execute("""
-                    SELECT cusip FROM companies WHERE
-                    ticker = :company COLLATE NOCASE OR
-                    name = :company COLLATE NOCASE OR
-                    title = :company COLLATE NOCASE
-                    """, {"company": company})
+    SELECT cusip FROM companies WHERE
+    ticker = :company COLLATE NOCASE OR
+    name = :company COLLATE NOCASE OR
+    title = :company COLLATE NOCASE
+    """, {"company": company})
+
     fund_data = cursor.fetchall()
 
         # if we had no existing connection to the database, then close the local one we made for this function call
@@ -109,8 +95,7 @@ def initialize_tables():
         series_id TEXT,
         class_id TEXT,
         nport_document TEXT,
-        last_updated TEXT 
-    )
+        last_updated TEXT )
     """)
 
     # Portfolios
@@ -119,8 +104,7 @@ def initialize_tables():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         fund TEXT NOT NULL,
         amount INTEGER NOT NULL,
-        user INTEGER NOT NULL
-    )
+        user INTEGER NOT NULL )
     """)
     print("Created new portfolios table")
 
@@ -132,25 +116,24 @@ def initialize_tables():
         lei TEXT,
         cusip TEXT,
         ticker TEXT,
-        cik TEXT          
-    )
+        cik TEXT )
     """)
     print("Created new companies table")
 
     # read data in from csv representing company scrape
-    if not data_scraping_utils.SCRAPED_COMPANY_DATA_CSV.is_file():
-        print(f"CSV file did not exist ({data_scraping_utils.SCRAPED_COMPANY_DATA_CSV}), creating and populating it")
+    if not config.SCRAPED_COMPANY_DATA_CSV.is_file():
+        print(f"CSV file did not exist ({config.SCRAPED_COMPANY_DATA_CSV}), creating and populating it")
         data_scraping_utils.fetch_company_data()
-    company_data = _read_csv(data_scraping_utils.SCRAPED_COMPANY_DATA_CSV)
+    company_data = _read_csv(config.SCRAPED_COMPANY_DATA_CSV)
 
-    if not data_scraping_utils.SCRAPED_FUND_DATA_CSV.is_file():
-        print(f"CSV file did not exist ({data_scraping_utils.SCRAPED_FUND_DATA_CSV}), creating and populating it")
+    if not config.SCRAPED_FUND_DATA_CSV.is_file():
+        print(f"CSV file did not exist ({config.SCRAPED_FUND_DATA_CSV}), creating and populating it")
         data_scraping_utils.fetch_fund_data()
-    fund_data = _read_csv(data_scraping_utils.SCRAPED_FUND_DATA_CSV)
+    fund_data = _read_csv(config.SCRAPED_FUND_DATA_CSV)
 
     # insert data
-    cursor.executemany("INSERT OR IGNORE INTO funds (ticker, cik, series_id, class_id) VALUES (?, ?, ?, ?)", fund_data)
-    cursor.executemany("INSERT OR REPLACE INTO portfolios (fund, amount, user) VALUES (?, ?, ?)", MOCK_PORTFOLIOS)
+    cursor.executemany("INSERT OR IGNORE INTO funds (ticker, cik, series_id, class_id, nport_document, last_updated) VALUES (?, ?, ?, ?, ?, ?)", [(row[0], row[1], row[2], row[3], None, None) for row in fund_data])
+    cursor.executemany("INSERT OR REPLACE INTO portfolios (fund, amount, user) VALUES (?, ?, ?)", config.MOCK_PORTFOLIOS)
     cursor.executemany("INSERT OR REPLACE INTO companies (name, title, lei, cusip, ticker, cik) VALUES (?, ?, ?, ?, ?, ?)", company_data)
 
     connection.commit()
@@ -161,12 +144,6 @@ def initialize_tables():
 
 # insert a new record into the fund table representing a new fund
 def update_existing_fund(ticker, nport_document, existing_connection=None):
-    if ticker is None:
-        raise ValueError("ticker cannot be null")
-
-    if nport_document is None:
-        raise ValueError("nport_document cannot be null")
-
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
 
@@ -228,26 +205,27 @@ def insert_portfolio_position(fund, amount, user, existing_connection=None):
 
     return
 
-# determine stale funds to update (from passed in or all)
-# loop through and get NPORTs for each
-# update database table
-# TODO test if this still works as intended
+# determine stale funds to update (a non-null nport exists but is outdated)
+# loop through and get fresh NPORTs for each
 def refresh_all_fund_data(existing_connection=None):
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
 
-    cursor.execute("SELECT ticker FROM funds WHERE (nport_document IS NULL OR nport_document = '' AND sec_url IS NOT NULL) OR last_updated IS NULL OR last_updated < datetime('now', ?)", (f"-{_DB_STALE_DAYS} days",))
+    # get stale records (not records without nports at all)
+    cursor.execute("SELECT ticker FROM funds WHERE nport_document IS NOT NULL AND last_updated IS NOT NULL AND last_updated < datetime('now', ?)", (f"-{config.DB_STALE_DAYS} days",))
     stale_fund_tickers = cursor.fetchall()
 
     if not stale_fund_tickers:
-        print("No stale database records found")
+        print("No stale database records found\n")
     else:
         stale_funds_updated = []
-        for (fund,) in stale_fund_tickers:
+        for fund in stale_fund_tickers:
             new_nport = data_scraping_utils.fetch_latest_nport_txt(fund)
             if new_nport:
                 stale_funds_updated.append(fund)
                 update_existing_fund(fund, new_nport, conn)
+            else: 
+                print(f"Failed to fetch new nport for fund {fund}")
         print(f"Updated stale funds in the database: {stale_funds_updated}")
 
     if existing_connection is None: conn.close()

@@ -1,10 +1,11 @@
 import sys
 
+import config
 import db_utils
 import finance_utils
 import data_scraping_utils
 
-USAGE = """
+_USAGE = """
 Usage: python cli.py command [<args>]
 
   Commands:          Arguments:
@@ -23,7 +24,7 @@ Usage: python cli.py command [<args>]
 def main():
     args = sys.argv[1:]
     if not args:
-        print(USAGE)
+        print(_USAGE)
         sys.exit(1)
 
     cmd, rest = args[0], args[1:]
@@ -63,9 +64,9 @@ def main():
 
         elif cmd == "exposures":
             user_id, companies = int(rest[0]), rest[1:]
-            finance_utils.USER = user_id
+            config.USER = user_id
             if companies: # if blank, use a default test list of companies
-                finance_utils.COMPANIES_TO_SEARCH_KEYS = companies
+                config.COMPANIES_TO_SEARCH_KEYS = companies
             finance_utils.determine_portfolio_exposure()
 
         elif cmd == "get-data":
@@ -92,7 +93,7 @@ def main():
             db_utils.refresh_all_fund_data()
 
         else:
-            print(f"Unknown command: '{cmd}'.{USAGE}")
+            print(f"Unknown command: '{cmd}'.{_USAGE}")
             sys.exit(1)
 
     # TODO make error messages more helpful

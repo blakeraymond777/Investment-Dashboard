@@ -7,18 +7,7 @@ import db_utils
 from pathlib import Path
 from dotenv import load_dotenv
 import time
-
-SCRAPED_COMPANY_DATA_CSV = Path("scraped_companies.csv")
-SCRAPED_FUND_DATA_CSV = Path("scraped_funds.csv")
-
-FUND_TICKERS_URL = "https://www.sec.gov/files/company_tickers_mf.json"
-COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
-SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
-SUBMISSIONS_FILE_URL = "https://data.sec.gov/submissions/{name}"
-ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc_nodash}/{acc}.txt"
-
-# NPORT-P = public monthly-portfolio filing, NPORT-P/A = its amendment
-NPORT_FORMS = ("NPORT-P", "NPORT-P/A")
+import config
 
 _REQUEST_DELAY = 0.15  # seconds between calls, keeps us well under SEC's 10 req/s
 _MAX_CANDIDATES = 25   # the maximum number of filings for a given fund to check looking for an older NPORT
@@ -45,7 +34,7 @@ def _sanitize_company(name):
 
 def _build_txt_url(cik, accession):
     """Full-submission .txt URL for an accession number like 0000036405-26-000063."""
-    return ARCHIVES_URL.format(cik=int(cik), acc_nodash=accession.replace("-", ""), acc=accession)
+    return config.ARCHIVES_URL.format(cik=int(cik), acc_nodash=accession.replace("-", ""), acc=accession)
 
 def _rows_from_block(block):
     """Turn the column-oriented 'recent' block of the submissions JSON into row dicts."""
@@ -57,7 +46,7 @@ def _rows_from_block(block):
 # Business Logic
 
 def fetch_fund_data():
-    response = requests.get(FUND_TICKERS_URL, headers=_build_request_headers())
+    response = requests.get(config.FUND_TICKERS_URL, headers=_build_request_headers())
     response.raise_for_status()
     fund_data = response.json()["data"]
     for row in fund_data:
@@ -67,7 +56,7 @@ def fetch_fund_data():
     # fund data rows from EDGAR [ cik, seriesId, classId, symbol ]
     # wrangle data into database format [ ticker, cik, seriesId, classId ] by moving last element to first position
     print(f"Writing fund data to CSV")
-    with open(SCRAPED_FUND_DATA_CSV, "w", newline="") as f:
+    with open(config.SCRAPED_FUND_DATA_CSV, "w", newline="") as f:
         writer = csv.writer(f)
         # write the header row and then all of the company data
         writer.writerow(["Ticker", "CIK", "SeriesId", "ClassId"])
@@ -145,7 +134,7 @@ def fetch_company_data():
 
         # Scrape a large list of SEC-registered companies and their tickers/CIK values and parse into JSON
         # {"cik_str", "ticker", "title"}
-        company_scraped_data = fetch_data_to_populate_companies(COMPANY_TICKERS_URL)
+        company_scraped_data = fetch_data_to_populate_companies(config.COMPANY_TICKERS_URL)
         if company_scraped_data:
             all_companies = json.loads(str(company_scraped_data))
 
@@ -175,7 +164,7 @@ def fetch_company_data():
         
         # write the company data to a csv
         print(f"Writing company data to CSV")
-        with open(SCRAPED_COMPANY_DATA_CSV, "w", newline="") as f:
+        with open(config.SCRAPED_COMPANY_DATA_CSV, "w", newline="") as f:
             writer = csv.writer(f)
             # write the header row and then all of the company data
             writer.writerow(["Name", "Title", "LEI", "CUSIP", "Ticker", "CIK"])
@@ -183,23 +172,23 @@ def fetch_company_data():
 
 def list_nport_filings(cik):
     """All NPORT-P / NPORT-P/A filings for a CIK, newest first."""
-    url = SUBMISSIONS_URL.format(cik=str(cik).zfill(10))
+    url = config.SUBMISSIONS_URL.format(cik=str(cik).zfill(10))
     response = requests.get(url, headers=_build_request_headers())
     response.raise_for_status()
     data = response.json()
 
     filings = _rows_from_block(data.get("filings", {}).get("recent", {}))
-    found = [f for f in filings if f["form"] in NPORT_FORMS]
+    found = [f for f in filings if f["form"] in config.NPORT_FORMS]
 
     # Older history lives in extra JSON files; only pull them if recent had nothing.
     if not found:
         for extra in data.get("filings", {}).get("files", []):
-            url = SUBMISSIONS_FILE_URL.format(name=extra["name"])
+            url = config.SUBMISSIONS_FILE_URL.format(name=extra["name"])
             time.sleep(_REQUEST_DELAY)
             response = requests.get(url, headers=_build_request_headers())
             response.raise_for_status()
             block = response.json()
-            found += [f for f in _rows_from_block(block) if f["form"] in NPORT_FORMS]
+            found += [f for f in _rows_from_block(block) if f["form"] in config.NPORT_FORMS]
 
     found.sort(key=lambda f: (f["filingDate"], f["accessionNumber"]), reverse=True)
     return found
