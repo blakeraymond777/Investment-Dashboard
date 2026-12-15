@@ -64,7 +64,7 @@ def main():
 
         elif cmd == "exposures":
             user_id, companies = int(rest[0]), rest[1:]
-            config.USER = user_id
+            config.USER_ID = user_id
             if companies: # if blank, use a default test list of companies
                 config.COMPANIES_TO_SEARCH_KEYS = companies
             finance_utils.determine_portfolio_exposure()
@@ -84,10 +84,6 @@ def main():
                 with open(out, "w", encoding="utf-8") as f:
                     f.write(str(text))
                 print(f"Saved: {out}")
-
-# TODO remove - testing
-        elif cmd == "load-company":
-            print(f"{db_utils.load_company(rest[0])}")
 
         elif cmd == "refresh":
             db_utils.refresh_all_fund_data()

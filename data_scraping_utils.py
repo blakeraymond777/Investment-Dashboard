@@ -4,7 +4,6 @@ import os
 import re
 import json
 import db_utils
-from pathlib import Path
 from dotenv import load_dotenv
 import time
 import config
@@ -49,8 +48,9 @@ def fetch_fund_data():
     response = requests.get(config.FUND_TICKERS_URL, headers=_build_request_headers())
     response.raise_for_status()
     fund_data = response.json()["data"]
+    
     for row in fund_data:
-        row.insert(0, row.pop())         # move last element to the front
+        row.insert(0, str(row.pop()).replace("(", "").replace(")", ""))         # move last element to the front
         row[1] = str(row[1]).zfill(10) 
 
     # fund data rows from EDGAR [ cik, seriesId, classId, symbol ]
@@ -178,7 +178,7 @@ def list_nport_filings(cik):
     data = response.json()
 
     filings = _rows_from_block(data.get("filings", {}).get("recent", {}))
-    found = [f for f in filings if f["form"] in config.NPORT_FORMS]
+    found = [f for f in filings if "NPORT-P" in f["form"]]
 
     # Older history lives in extra JSON files; only pull them if recent had nothing.
     if not found:
@@ -188,7 +188,7 @@ def list_nport_filings(cik):
             response = requests.get(url, headers=_build_request_headers())
             response.raise_for_status()
             block = response.json()
-            found += [f for f in _rows_from_block(block) if f["form"] in config.NPORT_FORMS]
+            found += [f for f in _rows_from_block(block) if "NPORT-P" in f["form"]]
 
     found.sort(key=lambda f: (f["filingDate"], f["accessionNumber"]), reverse=True)
     return found

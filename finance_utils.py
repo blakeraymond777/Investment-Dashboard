@@ -80,10 +80,8 @@ def calculate_company_exposures_for_fund(fund, num_shares):
                     config.COMPANIES_TO_SEARCH[company]["amount"] += float(company_holding_amount)
     return
 
-
 def determine_portfolio_exposure():
     timer()
-
 
     db_connection = db_utils.connect()
 
@@ -103,14 +101,14 @@ def determine_portfolio_exposure():
             config.COMPANIES_TO_SEARCH[company]["cusip"] = cusip
 
     
-    PORTFOLIO = db_utils.load_user_portfolio(config.USER, db_connection)
+    PORTFOLIO = db_utils.load_user_portfolio(config.USER_ID, db_connection)
     PORTFOLIO_FLATTENED = {}
 
     # flatten portfolio into dictionary of unique funds (consolidated) and cumulative number of shares held of each
     for fund, num_shares in PORTFOLIO:
         PORTFOLIO_FLATTENED[fund] = PORTFOLIO_FLATTENED.get(fund, 0) + num_shares
 
-    print(f"\n(User {config.USER}) flattened portfolio to calculate exposures for: {PORTFOLIO_FLATTENED}\n")
+    print(f"\n(User {config.USER_ID}) flattened portfolio to calculate exposures for: {PORTFOLIO_FLATTENED}\n")
 
     config.FUNDS = db_utils.load_funds_from_cache(list(PORTFOLIO_FLATTENED.keys()), db_connection)            
 

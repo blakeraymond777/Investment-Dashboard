@@ -1,5 +1,4 @@
 from importlib.resources import path
-from pathlib import Path
 import sqlite3
 from datetime import datetime
 import csv
@@ -142,7 +141,7 @@ def initialize_tables():
     print("\nSuccessfully refreshed database tables: funds, portfolios, companies\n")
     return
 
-# insert a new record into the fund table representing a new fund
+# update an existing fund record with a new nport document and timestamp
 def update_existing_fund(ticker, nport_document, existing_connection=None):
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
@@ -171,7 +170,7 @@ def delete_table(table, existing_connection=None):
 # delete all holding records for a specific user
 def delete_user_portfolio(user, existing_connection=None):
     if user is None:
-        raise ValueError("ticker cannot be null")
+        raise ValueError("user cannot be null")
     
     conn = existing_connection if existing_connection is not None else connect()
     cursor = conn.cursor()
